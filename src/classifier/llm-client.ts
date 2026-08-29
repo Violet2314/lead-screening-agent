@@ -1,5 +1,6 @@
 /**
- * LLM 客户端：通过 @cursor/sdk 调用模型（默认 grok-4.6，国内可直连）。
+ * LLM 客户端：通过 @cursor/sdk `Agent.prompt` 调用 grok-4.6（用户锁定的题目底座）。
+ * 只做意图分类提议，不拥有 Policy / Sender。
  * 凭证只从环境变量读取（FR-018 / Constitution IV），
  * 密钥只传给 SDK 客户端，永不进入请求 prompt、日志、stdout/stderr。
  * 模型输出经 zod 解析为 ClassifierProposal；失败抛错由管线收敛为 llm_failed。

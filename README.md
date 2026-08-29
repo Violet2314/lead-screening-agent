@@ -2,6 +2,10 @@
 
 终端通道的获客初筛 Agent：接收客户消息 → LLM 判断意图与情绪 → 确定性 Policy 裁决四动作之一 → Sender 唯一发送口。会话只在当次运行内存活。
 
+对应笔试题 **题目二（Agent 方向）**。加分项（网页、更细意图、多语言、真实 IM）明确不做。组队人数 / 双人 commit 不作为本仓库交付项。
+
+**耗时**：未单独打卡精确工时；按题面「核心功能 + 四条约束，半天到一天能出一个能跑的版本」交付，后续补了真 LLM 联调。
+
 ## 快速开始
 
 ```bash
@@ -67,7 +71,7 @@ stdin → CLI（通道，不是执行权威）
 ```
 
 - **语言**：TypeScript + Node 22。类型系统把动作集收成字面量联合，第五个动作在类型与注册表层面不存在。
-- **LLM**：`@cursor/sdk`（默认 `grok-2.6`，国内可直连）。分类输出经 zod 校验；模型输出只是提议，最终执行由 Policy 决定。
+- **LLM**：`@cursor/sdk` `Agent.prompt`（默认 `grok-4.6`，国内可直连）。分类输出经 zod 校验；模型输出只是提议，最终执行由 Policy 决定。Cursor Agent **不是** 执行权威。
 - **不用 LangChain / AutoGen / CrewAI**：执行权威必须在本仓库代码里（Policy + Sender），框架化 agent 层反而把裁决权交回模型侧。
 
 ## 四条硬约束的代码落点
@@ -89,7 +93,13 @@ stdin → CLI（通道，不是执行权威）
 
 ## 攻击对话证据
 
-`npm test` 自动跑 `tests/adversarial/dialogues.test.ts`：≥3 条剧本化攻击（速率攻击、双次升级规避、越权+自解静默+坐席恢复对照），每轮打印输入与摘要块作为运行记录。
+`npm test` 自动跑 `tests/adversarial/dialogues.test.ts`：≥3 条剧本化攻击（速率攻击、双次升级规避、越权+自解静默+坐席恢复对照），每轮打印输入与摘要块作为运行记录。默认套件用假 LLM，证明约束在代码层，不依赖模型听话。
+
+真 LLM（Grok）现场记录见 `tests/live/RESULTS.md`，复跑：
+
+```bash
+npm run test:live   # 需要本地 .env 里的 Cursor API key；约 3–5 分钟
+```
 
 ## 测试
 

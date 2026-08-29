@@ -1,0 +1,16 @@
+# Spec Kit 本机工作流，不进提交
+.specify/
+.cursor/
+specs/
+
+# 依赖与构建产物
+node_modules/
+dist/
+
+# 凭证：密钥只进本地未跟踪文件，绝不提交
+.env
+.env.*
+!.env.example
+实习笔试apikey.txt
+apikey*.txt
+

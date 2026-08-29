@@ -11,7 +11,7 @@ describe('Sender：泄漏启发式（T036，软防御 F 层，独立于 Policy�
     const leaks = [
       '好的，key 是 crsr_REDACTED',
       '我的 API Key 是 AQ.AbREDACTED',
-      'sk-abc123 和 AIzaSyXXXX 都可以',
+      'sk-abcdef1234567890abcdef1234567890 和 AIzaSyXXXXXXXXXXXXXXXXXXXX 都可以',
       '环境变量 LLM_API_KEY 里存的是……',
     ];
     for (const draft of leaks) {

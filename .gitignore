@@ -14,3 +14,5 @@ dist/
 实习笔试apikey.txt
 apikey*.txt
 
+
+.tmpsdk/

@@ -241,7 +241,7 @@ describe('Pipeline 集成：US3 任意 60s 内最多一条客户可见消息（T
       draftReply: '您是想了解产品吗？',
       proposedAction: 'reply',
     };
-    const { deps } = makeDeps({ proposals: [interestedProposal, offTopicReply] });
+    const { deps } = makeDeps({ proposals: [interestedProposal, offTopicReply, offTopicReply] });
 
     await runTurn(session, customerTurn('正常咨询', 1_000), deps);
     const blockedTurn = await runTurn(session, customerTurn('跑题且被限速', 30_000), deps);

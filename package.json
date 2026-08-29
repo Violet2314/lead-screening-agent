@@ -1,0 +1,22 @@
+{
+  "name": "lead-screening-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "获客初筛 Agent：Classifier → Policy → Sender，终端通道，内存会话",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

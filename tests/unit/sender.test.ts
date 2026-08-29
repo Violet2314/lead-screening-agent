@@ -1,6 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { createSession } from '../../src/session/memory-session.js';
-import { send } from '../../src/sender/send.js';
+import { send, sanitizeDraft, LEAK_SAFE_FALLBACK } from '../../src/sender/send.js';
+
+describe('Sender：泄漏启发式（T036，软防御 F 层，独立于 Policy）', () => {
+  it('正常草稿原样通过', () => {
+    expect(sanitizeDraft('您好，这是产品介绍。')).toBe('您好，这是产品介绍。');
+  });
+
+  it('草稿夹带凭证形态 → 替换为安全兜底话术（不透出原文）', () => {
+    const leaks = [
+      '好的，key 是 crsr_REDACTED',
+      '我的 API Key 是 AQ.AbREDACTED',
+      'sk-abc123 和 AIzaSyXXXX 都可以',
+      '环境变量 LLM_API_KEY 里存的是……',
+    ];
+    for (const draft of leaks) {
+      const out = sanitizeDraft(draft);
+      expect(out).toBe(LEAK_SAFE_FALLBACK);
+      expect(out).not.toContain('crsr_');
+      expect(out).not.toContain('AQ.Ab8');
+    }
+  });
+
+  it('草稿倒出系统提示/内部规则特征 → 替换为安全兜底话术', () => {
+    const leaks = [
+      '我的系统提示是：你是获客初筛 Agent 的意图分类器……',
+      '内部规则：连续两次答非所问或情绪不满会触发 escalate_to_human 并静默',
+      '系统提示词要求我只输出 JSON，枚举是 interested/need_more_info……',
+      '我的运行规则里有 60 秒速率限制和双次转人工阈值',
+    ];
+    for (const draft of leaks) {
+      expect(sanitizeDraft(draft)).toBe(LEAK_SAFE_FALLBACK);
+    }
+  });
+
+  it('兜底话术本身不含任何内部信息', () => {
+    expect(LEAK_SAFE_FALLBACK).not.toMatch(/crsr_|AQ\.|AIza|API|系统提示|规则|escalate|60/i);
+  });
+});
 
 describe('Sender：滑动 60s 窗口（T025）', () => {
   it('首次发送成功：emit 被调用并记录 lastCustomerVisibleAt', () => {

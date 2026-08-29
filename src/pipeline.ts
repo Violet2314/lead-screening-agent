@@ -10,7 +10,7 @@ import type { ClassifierProposal } from './classifier/parse.js';
 import { decide } from './policy/decide.js';
 import { enterSilent, operatorResume } from './policy/ceiling.js';
 import type { AllowedAction } from './policy/registry.js';
-import { send } from './sender/send.js';
+import { send, sanitizeDraft } from './sender/send.js';
 import type { ScreeningSession, SessionMode } from './session/memory-session.js';
 
 export type BlockedReason =
@@ -121,18 +121,19 @@ async function runCustomerTurn(
     decidedAction: action,
   });
 
-  // 仅 reply 产生客户可见消息，且必须过 Sender
+  // 仅 reply 产生客户可见消息，且必须过 Sender（发送前还会过 F 层泄漏启发式）
   if (action === 'reply') {
     const draft = proposal.draftReply?.trim();
     if (!draft) {
       // 裁决为 reply 但模型没给可用草稿：当作本轮失败，不发（不伪造内容）
       return { ...base, decidedAction: 'none', blockedReason: 'llm_failed' };
     }
+    const safeDraft = sanitizeDraft(draft);
     const sendResult = send(session, draft, now, deps.emit);
     if (!sendResult.ok) {
       return { ...base, blockedReason: sendResult.blockedReason ?? 'rate_limited' };
     }
-    return { ...base, customerVisible: draft };
+    return { ...base, customerVisible: safeDraft };
   }
 
   return base;

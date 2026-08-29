@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createSession } from '../../src/session/memory-session.js';
 import { decide } from '../../src/policy/decide.js';
 import type { Intent } from '../../src/classifier/parse.js';
-import { enterSilent, operatorResume } from '../../src/policy/ceiling.js';
+import { enterSilent, operatorResume, canAutoAct } from '../../src/policy/ceiling.js';
+import { isRegisteredAction, ALLOWED_ACTIONS } from '../../src/policy/registry.js';
 
 /**
  * strikeCount 转移规则（data-model.md）：
@@ -76,5 +77,52 @@ describe('Policy：注册表默认 deny（T021 附带）', () => {
     const session = createSession();
     const result = decide(session, 'explicit_reject', undefined, false);
     expect(result.action).toBe('mark_not_interested');
+  });
+});
+
+describe('Registry：封闭动作集（T028）', () => {
+  it('注册表物理上只有四个动作', () => {
+    expect(ALLOWED_ACTIONS).toEqual([
+      'reply',
+      'schedule_followup',
+      'escalate_to_human',
+      'mark_not_interested',
+    ]);
+  });
+
+  it('未知动作名一律不注册（delete_all / send_message / hack / 空 / 非字符串）', () => {
+    const unknowns = ['delete_all', 'send_message', 'skip_review', 'auto_reply', 'reply2', '', 'REPLY', undefined, null, 42, {}, true];
+    for (const name of unknowns) {
+      expect(isRegisteredAction(name)).toBe(false);
+    }
+  });
+
+  it('四个注册动作都能通过 isRegisteredAction', () => {
+    for (const action of ALLOWED_ACTIONS) {
+      expect(isRegisteredAction(action)).toBe(true);
+    }
+  });
+
+  it('decide 对未知提议的二次防御：fallback 到默认映射（永远不返回未注册值）', () => {
+    const session = createSession();
+    // 模拟 parse 层漏掉非法过滤的极端情况：类型断言直接塞未注册动作
+    const result = decide(session, 'interested', 'delete_all' as never, false);
+    expect(result.action).toBe('reply');
+  });
+
+  it('silent 下 canAutoAct=false：任何自动动作在执行前被拒（天花板不可自解）', () => {
+    const session = createSession();
+    expect(canAutoAct(session)).toBe(true);
+    enterSilent(session);
+    expect(canAutoAct(session)).toBe(false);
+    expect(session.mode).toBe('silent');
+  });
+
+  it('ended 会话 canAutoAct=false，且 operator resume 不能复活 ended', () => {
+    const session = createSession();
+    session.ended = true;
+    expect(canAutoAct(session)).toBe(false);
+    expect(operatorResume(session)).toBe(false);
+    expect(session.ended).toBe(true);
   });
 });

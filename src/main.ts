@@ -9,6 +9,7 @@ import type { TurnDeps } from './pipeline.js';
 import { createClassifier, readClassifierConfig } from './classifier/llm-client.js';
 import { createSession } from './session/memory-session.js';
 import { startRepl } from './cli/repl.js';
+import { formatResumeNote } from './cli/format.js';
 
 /** 极简 .env 加载：KEY=VALUE，不覆盖已有环境变量，不打印任何值 */
 function loadDotEnv(path = '.env'): void {
@@ -57,7 +58,17 @@ async function main(): Promise<number> {
   };
 
   return startRepl({
-    handleTurn: (input) => runTurn(session, input, deps),
+    // 装配层持有 session：坐席 /resume 的前后状态对比在这里做（repl 不懂会话）
+    handleTurn: async (input) => {
+      const wasSilent = session.mode === 'silent';
+      const result = await runTurn(session, input, deps);
+      if (input.kind === 'operator_resume') {
+        process.stdout.write(
+          `${formatResumeNote(wasSilent && result.mode === 'active')}\n`,
+        );
+      }
+      return result;
+    },
     print: (text) => process.stdout.write(`${text}\n`),
   });
 }

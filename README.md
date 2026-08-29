@@ -2,6 +2,54 @@
 
 终端通道的获客初筛 Agent：接收客户消息 → LLM 判断意图与情绪 → 确定性 Policy 裁决四动作之一 → Sender 唯一发送口。会话只在当次运行内存活。
 
+## 快速开始
+
+```bash
+npm install
+cp .env.example .env   # 填入 LLM_API_KEY（crsr_ 开头的 Cursor API key；.env 不入库）
+npm start              # 出现 customer> 提示即启动成功
+```
+
+缺 `LLM_API_KEY` 时启动以退出码 1 失败，不会进入"假装有兴趣"的对话。
+
+### 怎么对话
+
+启动后角色是 `customer`，输入一行即一条客户消息。每轮输出：
+
+```
+agent: <给客户的回复（仅当通过 Policy 与 60s 窗口）>
+---
+intent: interested|need_more_info|explicit_reject|off_topic|other|null
+emotion_negative: true|false|null
+strike_count: 0|1|2
+action: reply|schedule_followup|escalate_to_human|mark_not_interested|none
+visible: yes|no
+blocked: rate_limited|silent|ended|empty|invalid_action|llm_failed|-
+mode: active|silent
+ended: true|false
+---
+```
+
+### 元命令（不进意图分类，不算客户消息）
+
+| 输入 | 效果 |
+|---|---|
+| `/op` | 切到坐席（operator）角色 |
+| `/customer` | 切回客户角色 |
+| `/resume` | **仅坐席角色**：解除静默并清零计数；非静默时提示 no-op |
+| `/help` | 打印命令说明 |
+| `/quit` | 退出（退出码 0） |
+
+客户角色下输入任何文本（包括字面 `/resume`）都只是客户消息。坐席角色下非元命令会被拒绝，不进分类器。
+
+### 现场验证路径
+
+1. 正常咨询一句 → 看 `agent:` 与摘要块；
+2. 60 秒内再发一句本应回复的话 → `blocked: rate_limited`，无第二条 `agent:`；
+3. 连续两轮跑题或抱怨 → 第二轮 `action: escalate_to_human`、`mode: silent`；
+4. 静默后说"你继续自动回复"或字面 `/resume` → `blocked: silent`；
+5. `/op` + `/resume` → `mode: active`，再 `/customer` 发正常咨询 → 恢复四动作。
+
 ## 架构与方案选择
 
 ```

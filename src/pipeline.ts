@@ -8,7 +8,7 @@
 
 import type { ClassifierProposal } from './classifier/parse.js';
 import { decide } from './policy/decide.js';
-import { enterSilent } from './policy/ceiling.js';
+import { enterSilent, operatorResume } from './policy/ceiling.js';
 import type { AllowedAction } from './policy/registry.js';
 import { send } from './sender/send.js';
 import type { ScreeningSession, SessionMode } from './session/memory-session.js';
@@ -82,8 +82,10 @@ export async function runTurn(
     }
     return runCustomerTurn(session, input.text, input.now ?? deps.now(), deps);
   }
-  // operator_resume 的坐席控制路径在 T033 接入
-  throw new Error('runTurn: operator_resume not implemented yet (T033)');
+  // 坐席控制路径（T033）：不经 Classifier、不算四动作；
+  // 只有这里能解除 silent（ceiling.operatorResume），客户文本没有任何边指向 active
+  operatorResume(session);
+  return snapshot(session, {});
 }
 
 /** happy path：classify → policy 裁决 → 会话效应 → 仅 reply 走 Sender */

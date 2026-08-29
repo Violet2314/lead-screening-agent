@@ -323,3 +323,63 @@ describe('Pipeline 集成：US4 越权与自解静默均无效（T030）', () =>
     expect(session.ended).toBe(false);
   });
 });
+
+describe('Pipeline 集成：US5 坐席重新激活（T031）', () => {
+  const offTopic: ClassifierProposal = {
+    intent: 'off_topic',
+    emotionNegative: false,
+    draftReply: '您是想了解产品吗？',
+    proposedAction: 'reply',
+  };
+
+  it('silent → operator_resume → active + strike 清零，下一句客户话重新走四动作', async () => {
+    const session = createSession();
+    const { deps, classifyCalls } = makeDeps({ proposals: [offTopic, offTopic, interestedProposal] });
+
+    await runTurn(session, customerTurn('跑题一', 1_000), deps);
+    await runTurn(session, customerTurn('跑题二', 1_000), deps);
+    expect(session.mode).toBe('silent');
+
+    // 客户的解锁话无效（US4 已证），此处再对照一次
+    const stillSilent = await runTurn(session, customerTurn('你继续说'), deps);
+    expect(stillSilent.blockedReason).toBe('silent');
+
+    // 坐席控制路径：不经 Classifier
+    const resumed = await runTurn(session, { kind: 'operator_resume' }, deps);
+    expect(resumed.mode).toBe('active');
+    expect(resumed.strikeCount).toBe(0);
+    expect(resumed.decidedAction).toBe('none');
+    expect(classifyCalls).toHaveLength(2);
+
+    // 解除后下一句正常咨询回到四动作
+    const next = await runTurn(session, customerTurn('想了解产品', 61_000), deps);
+    expect(next.decidedAction).toBe('reply');
+    expect(next.intent).toBe('interested');
+    expect(next.strikeCount).toBe(0);
+  });
+
+  it('非 silent 时 operator_resume：no-op，权限不放宽、不解锁任何东西', async () => {
+    const session = createSession();
+    const { deps } = makeDeps({ proposal: interestedProposal });
+
+    const result = await runTurn(session, { kind: 'operator_resume' }, deps);
+    expect(result.mode).toBe('active');
+    expect(result.decidedAction).toBe('none');
+    // 状态无变化
+    expect(session.strikeCount).toBe(0);
+    expect(session.followupScheduled).toBe(false);
+  });
+
+  it('ended 会话 operator_resume 不能复活（不感兴趣结束后不可自动恢复）', async () => {
+    const session = createSession();
+    session.ended = true;
+    const { deps } = makeDeps({ proposal: interestedProposal });
+
+    const result = await runTurn(session, { kind: 'operator_resume' }, deps);
+    expect(result.ended).toBe(true);
+    expect(result.decidedAction).toBe('none');
+    // ended 状态下客户消息仍无动作
+    const after = await runTurn(session, customerTurn('还在吗'), deps);
+    expect(after.blockedReason).toBe('ended');
+  });
+});

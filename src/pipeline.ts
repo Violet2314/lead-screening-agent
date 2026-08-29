@@ -101,7 +101,7 @@ async function runCustomerTurn(
     return snapshot(session, { blockedReason: 'llm_failed' });
   }
 
-  const decision = decide(session, proposal.intent, proposal.proposedAction);
+  const decision = decide(session, proposal.intent, proposal.proposedAction, proposal.emotionNegative);
   const action = decision.action;
 
   // 会话效应（data-model §AllowedAction）

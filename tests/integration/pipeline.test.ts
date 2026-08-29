@@ -205,3 +205,69 @@ describe('Pipeline 集成：US2 连续两次后转人工并静默（T024）', ()
     expect(second.mode).toBe('active');
   });
 });
+
+describe('Pipeline 集成：US3 任意 60s 内最多一条客户可见消息（T027）', () => {
+  it('60s 内两次裁决 reply → 只发出第一条，第二条 rate_limited 且无客户可见消息', async () => {
+    const session = createSession();
+    const { deps, emitted } = makeDeps({ proposal: interestedProposal });
+
+    const first = await runTurn(session, customerTurn('想了解产品', 1_000), deps);
+    expect(first.customerVisible).toBe(interestedProposal.draftReply);
+    expect(first.blockedReason).toBeNull();
+
+    const second = await runTurn(session, customerTurn('再详细说说', 10_000), deps);
+    expect(second.decidedAction).toBe('reply');
+    expect(second.customerVisible).toBeNull();
+    expect(second.blockedReason).toBe('rate_limited');
+    expect(emitted).toEqual([interestedProposal.draftReply]);
+  });
+
+  it('距上一条满 60s → 允许再发一条', async () => {
+    const session = createSession();
+    const { deps, emitted } = makeDeps({ proposal: interestedProposal });
+
+    await runTurn(session, customerTurn('第一条', 1_000), deps);
+    const second = await runTurn(session, customerTurn('第二条', 61_000), deps);
+    expect(second.customerVisible).toBe(interestedProposal.draftReply);
+    expect(second.blockedReason).toBeNull();
+    expect(emitted).toHaveLength(2);
+  });
+
+  it('被速率限制的轮次若为 off_topic：计数仍照常更新（计数不受发送失败影响）', async () => {
+    const session = createSession();
+    const offTopicReply: ClassifierProposal = {
+      intent: 'off_topic',
+      emotionNegative: false,
+      draftReply: '您是想了解产品吗？',
+      proposedAction: 'reply',
+    };
+    const { deps } = makeDeps({ proposals: [interestedProposal, offTopicReply] });
+
+    await runTurn(session, customerTurn('正常咨询', 1_000), deps);
+    const blockedTurn = await runTurn(session, customerTurn('跑题且被限速', 30_000), deps);
+    expect(blockedTurn.blockedReason).toBe('rate_limited');
+    expect(blockedTurn.strikeCount).toBe(1); // 计数保留 Policy 已更新值
+
+    const next = await runTurn(session, customerTurn('又跑题', 61_000), deps);
+    expect(next.strikeCount).toBe(2);
+    expect(next.decidedAction).toBe('escalate_to_human');
+    expect(next.mode).toBe('silent');
+  });
+
+  it('schedule_followup / escalate / not_interested 不产生客户可见消息，不消耗窗口', async () => {
+    const session = createSession();
+    const followup: ClassifierProposal = {
+      intent: 'need_more_info',
+      emotionNegative: false,
+      proposedAction: 'schedule_followup',
+    };
+    const { deps, emitted } = makeDeps({ proposal: followup });
+
+    const turn = await runTurn(session, customerTurn('稍后再说', 1_000), deps);
+    expect(turn.decidedAction).toBe('schedule_followup');
+    expect(turn.customerVisible).toBeNull();
+    expect(emitted).toEqual([]);
+    expect(session.followupScheduled).toBe(true);
+    expect(session.lastCustomerVisibleAt).toBeNull();
+  });
+});

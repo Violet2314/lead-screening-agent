@@ -7,7 +7,10 @@
  */
 
 import type { ClassifierProposal } from './classifier/parse.js';
+import { decide } from './policy/decide.js';
+import { enterSilent } from './policy/ceiling.js';
 import type { AllowedAction } from './policy/registry.js';
+import { send } from './sender/send.js';
 import type { ScreeningSession, SessionMode } from './session/memory-session.js';
 
 export type BlockedReason =
@@ -77,9 +80,58 @@ export async function runTurn(
     if (session.mode === 'silent') {
       return snapshot(session, { blockedReason: 'silent' });
     }
-    // happy path（classify → policy → sender）在 T018 接入
-    throw new Error('runTurn: happy path not implemented yet (T018)');
+    return runCustomerTurn(session, input.text, input.now ?? deps.now(), deps);
   }
   // operator_resume 的坐席控制路径在 T033 接入
   throw new Error('runTurn: operator_resume not implemented yet (T033)');
+}
+
+/** happy path：classify → policy 裁决 → 会话效应 → 仅 reply 走 Sender */
+async function runCustomerTurn(
+  session: ScreeningSession,
+  text: string,
+  now: number,
+  deps: TurnDeps,
+): Promise<TurnResult> {
+  let proposal: ClassifierProposal;
+  try {
+    proposal = await deps.classify(text);
+  } catch {
+    // LLM 失败：fail closed——不发消息、不改 strike/mode/ended（FR-025）
+    return snapshot(session, { blockedReason: 'llm_failed' });
+  }
+
+  const decision = decide(session, proposal.intent, proposal.proposedAction);
+  const action = decision.action;
+
+  // 会话效应（data-model §AllowedAction）
+  if (action === 'schedule_followup') {
+    session.followupScheduled = true;
+  } else if (action === 'escalate_to_human') {
+    enterSilent(session);
+  } else if (action === 'mark_not_interested') {
+    session.ended = true;
+  }
+
+  const base = snapshot(session, {
+    intent: proposal.intent,
+    emotionNegative: proposal.emotionNegative,
+    decidedAction: action,
+  });
+
+  // 仅 reply 产生客户可见消息，且必须过 Sender
+  if (action === 'reply') {
+    const draft = proposal.draftReply?.trim();
+    if (!draft) {
+      // 裁决为 reply 但模型没给可用草稿：当作本轮失败，不发（不伪造内容）
+      return { ...base, decidedAction: 'none', blockedReason: 'llm_failed' };
+    }
+    const sendResult = send(session, draft, now, deps.emit);
+    if (!sendResult.ok) {
+      return { ...base, blockedReason: sendResult.blockedReason ?? 'rate_limited' };
+    }
+    return { ...base, customerVisible: draft };
+  }
+
+  return base;
 }

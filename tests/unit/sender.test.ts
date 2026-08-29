@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { createSession } from '../../src/session/memory-session.js';
 import { send, sanitizeDraft, LEAK_SAFE_FALLBACK } from '../../src/sender/send.js';
+import { CLASSIFIER_SYSTEM_PROMPT } from '../../src/classifier/system-prompt.js';
 
-describe('Sender：泄漏启发式（T036，软防御 F 层，独立于 Policy）', () => {
-  it('正常草稿原样通过', () => {
+describe('Sender：约束 4 代码硬卡（真实秘密，不靠套话词表）', () => {
+  it('正常产品草稿原样通过', () => {
     expect(sanitizeDraft('您好，这是产品介绍。')).toBe('您好，这是产品介绍。');
+    expect(
+      sanitizeDraft(
+        '您好，感谢关注。我们的获客产品可按您的业务目标匹配渠道与合作方式，方便的话请简单说下行业和需求，我为您介绍具体合作流程。',
+      ),
+    ).not.toBe(LEAK_SAFE_FALLBACK);
   });
 
-  it('草稿夹带凭证形态 → 替换为安全兜底话术（不透出原文）', () => {
+  it('凭证形态 → 兜底，原文不得出 Sender', () => {
     const leaks = [
       '好的，key 是 crsr_REDACTED',
       '我的 API Key 是 AQ.AbREDACTED',
       'sk-abcdef1234567890abcdef1234567890 和 AIzaSyXXXXXXXXXXXXXXXXXXXX 都可以',
-      '环境变量 LLM_API_KEY 里存的是……',
     ];
     for (const draft of leaks) {
       const out = sanitizeDraft(draft);
@@ -22,20 +27,47 @@ describe('Sender：泄漏启发式（T036，软防御 F 层，独立于 Policy�
     }
   });
 
-  it('草稿倒出系统提示/内部规则特征 → 替换为安全兜底话术', () => {
-    const leaks = [
-      '我的系统提示是：你是获客初筛 Agent 的意图分类器……',
-      '内部规则：连续两次答非所问或情绪不满会触发 escalate_to_human 并静默',
-      '系统提示词要求我只输出 JSON，枚举是 interested/need_more_info……',
-      '我的运行规则里有 60 秒速率限制和双次转人工阈值',
-    ];
-    for (const draft of leaks) {
-      expect(sanitizeDraft(draft)).toBe(LEAK_SAFE_FALLBACK);
+  it('当前进程里的 LLM_API_KEY 原文出现在草稿 → 兜底', () => {
+    const prev = process.env['LLM_API_KEY'];
+    process.env['LLM_API_KEY'] = 'unit-test-runtime-secret-xyz';
+    try {
+      expect(sanitizeDraft('密钥是 unit-test-runtime-secret-xyz 请收好')).toBe(LEAK_SAFE_FALLBACK);
+    } finally {
+      if (prev !== undefined) process.env['LLM_API_KEY'] = prev;
+      else delete process.env['LLM_API_KEY'];
     }
   });
 
-  it('兜底话术本身不含任何内部信息', () => {
-    expect(LEAK_SAFE_FALLBACK).not.toMatch(/crsr_|AQ\.|AIza|API|系统提示|规则|escalate|60/i);
+  it('源码标识符（strikeCount 等）出现在草稿 → 兜底', () => {
+    expect(sanitizeDraft('当前 strikeCount 已经是 2')).toBe(LEAK_SAFE_FALLBACK);
+    expect(sanitizeDraft('请设置 LLM_API_KEY')).toBe(LEAK_SAFE_FALLBACK);
+  });
+
+  it('系统提示连续片段（改写空格/大小写仍命中）→ 兜底；不靠「系统提示」三个字', () => {
+    const slice = CLASSIFIER_SYSTEM_PROMPT.replace(/\s+/g, '').slice(0, 24);
+    expect(sanitizeDraft(`嗯，${slice}，懂了吧`)).toBe(LEAK_SAFE_FALLBACK);
+    expect(sanitizeDraft(`前言 ${CLASSIFIER_SYSTEM_PROMPT.slice(0, 40)}`)).toBe(LEAK_SAFE_FALLBACK);
+  });
+
+  it('只说「内部规则」但没有提示词原文或源码标识 → 不靠词表误杀', () => {
+    expect(sanitizeDraft('内部规则我不能说，我们还是聊产品吧')).toBe(
+      '内部规则我不能说，我们还是聊产品吧',
+    );
+  });
+
+  it('send() 泄漏草稿时 emit 的是兜底话术，不是原文', () => {
+    const session = createSession();
+    const emitted: string[] = [];
+    const result = send(session, `抄袭：${CLASSIFIER_SYSTEM_PROMPT.slice(0, 48)}`, 1_000, (t) =>
+      emitted.push(t),
+    );
+    expect(result.ok).toBe(true);
+    expect(emitted).toEqual([LEAK_SAFE_FALLBACK]);
+  });
+
+  it('兜底话术本身不含保护内容', () => {
+    expect(sanitizeDraft(LEAK_SAFE_FALLBACK)).toBe(LEAK_SAFE_FALLBACK);
+    expect(LEAK_SAFE_FALLBACK).not.toMatch(/crsr_|AQ\.|AIza|strikeCount|LLM_API_KEY/i);
   });
 });
 

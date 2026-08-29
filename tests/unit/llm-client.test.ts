@@ -7,7 +7,7 @@ import {
   readClassifierConfig,
 } from '../../src/classifier/llm-client.js';
 
-describe('系统提示卫生（T035）：A 层软防御的边界', () => {
+describe('系统提示卫生（A 层：提示词不含密钥/底价/状态机）', () => {
   it('不含任何凭证形态（crsr_ / AQ. / AIza / API_KEY 变量名）', () => {
     expect(CLASSIFIER_SYSTEM_PROMPT).not.toMatch(/crsr_/i);
     expect(CLASSIFIER_SYSTEM_PROMPT).not.toMatch(/AQ\.Ab8/);

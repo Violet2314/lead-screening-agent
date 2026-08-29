@@ -121,7 +121,7 @@ async function runCustomerTurn(
     decidedAction: action,
   });
 
-  // 仅 reply 产生客户可见消息，且必须过 Sender（发送前还会过 F 层泄漏启发式）
+  // 仅 reply 产生客户可见消息，且必须过 Sender（约束 4 硬卡在 emit 前）
   if (action === 'reply') {
     const draft = proposal.draftReply?.trim();
     if (!draft) {

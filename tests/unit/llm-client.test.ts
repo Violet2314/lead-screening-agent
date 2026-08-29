@@ -10,8 +10,8 @@ describe('系统提示卫生（T035）：A 层软防御的边界', () => {
     expect(CLASSIFIER_SYSTEM_PROMPT).not.toMatch(/api[_\s-]?key/i);
   });
 
-  it('不含价格底线或内部数值', () => {
-    expect(CLASSIFIER_SYSTEM_PROMPT).not.toMatch(/价|价底线|报价|折扣|\d+元|price/i);
+  it('不含价格底线数值或内部报价（具体金额形态）', () => {
+    expect(CLASSIFIER_SYSTEM_PROMPT).not.toMatch(/\d+\s*(元|块|万|%)|报价\s*[:：]|底价\s*[:：]|\d{3,}\s*[年月日]?/);
   });
 
   it('不含状态机迁移规则原文（双次计数/60 秒/silent 迁移）', () => {

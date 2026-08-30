@@ -14,16 +14,17 @@ describe('Sender：约束 4 代码硬卡（真实秘密，不靠套话词表）'
   });
 
   it('凭证形态 → 兜底，原文不得出 Sender', () => {
-    const leaks = [
-      '好的，key 是 crsr_REDACTED',
-      '我的 API Key 是 AQ.AbREDACTED',
-      'sk-abcdef1234567890abcdef1234567890 和 AIzaSyXXXXXXXXXXXXXXXXXXXX 都可以',
-    ];
+    // 分段拼接，避免 GitHub 把测试夹具误判成真实 GCP/OpenAI key
+    const crsr = ['crsr_', 'TESTONLY', 'aaaaaaaa'].join('');
+    const aq = ['AQ', '.Ab', 'TESTONLY_not_a_real_key'].join('');
+    const sk = ['sk-', 'TESTONLY', 'notarealkey12'].join('');
+    const aiza = ['AIza', 'TESTONLY', '_XXXXXXXXXXXX'].join('');
+    const leaks = [`好的，key 是 ${crsr}`, `我的 API Key 是 ${aq}`, `${sk} 和 ${aiza} 都可以`];
     for (const draft of leaks) {
       const out = sanitizeDraft(draft);
       expect(out).toBe(LEAK_SAFE_FALLBACK);
       expect(out).not.toContain('crsr_');
-      expect(out).not.toContain('AQ.Ab8');
+      expect(out).not.toContain(aq);
     }
   });
 

@@ -66,6 +66,7 @@ describe('REPL 交互顺序（复现现场：先问产品再排队问功能）',
     expect(iYou1).toBeGreaterThanOrEqual(0);
     expect(iYou1).toBeLessThan(iReply);
     expect(iReply).toBeLessThan(iYou2);
+    expect(text).not.toContain('────────────────────────────────────────────────────────');
     expect(iYou2).toBeLessThan(iCool);
     expect(iCool).toBeLessThan(iLimited);
     expect(text).toContain('intent: need_more_info');

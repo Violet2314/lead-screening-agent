@@ -4,7 +4,13 @@
  */
 
 import * as readline from 'node:readline';
-import { emptyFrame, promptOf, type ChatFrame, type CliRole } from './view.js';
+import {
+  emptyFrame,
+  promptOf,
+  waitingLines,
+  type ChatFrame,
+  type CliRole,
+} from './view.js';
 
 export type PrintStyle = 'plain' | 'user' | 'meta' | 'warn';
 
@@ -47,18 +53,31 @@ export function createCliIo(streams?: {
     return text;
   }
 
+  function columns(): number {
+    return typeof out.columns === 'number' && out.columns > 0 ? out.columns : 80;
+  }
+
   function eraseFooter(): void {
     if (!tty || footerRows <= 0) return;
-    readline.cursorTo(out, 0);
-    readline.clearLine(out, 0);
+    for (let i = 0; i < footerRows; i += 1) {
+      readline.cursorTo(out, 0);
+      readline.clearLine(out, 0);
+      if (i < footerRows - 1) {
+        readline.moveCursor(out, 0, -1);
+      }
+    }
     footerRows = 0;
   }
 
   function paintFooter(): void {
     rl.setPrompt(promptOf(frame));
     if (!tty) return;
+    const status = waitingLines(frame, columns());
+    for (const line of status) {
+      out.write(`${paint(line, 'meta')}\n`);
+    }
     rl.prompt(true);
-    footerRows = 1;
+    footerRows = status.length + 1;
   }
 
   function print(text: string, style: PrintStyle = 'plain'): void {
@@ -103,10 +122,10 @@ export function createCliIo(streams?: {
 
   function consumeEcho(): void {
     if (!tty) return;
+    const rows = Math.max(footerRows, 1);
     readline.moveCursor(out, 0, -1);
-    readline.cursorTo(out, 0);
-    readline.clearLine(out, 0);
-    footerRows = 0;
+    footerRows = rows;
+    eraseFooter();
   }
 
   function refresh(): void {

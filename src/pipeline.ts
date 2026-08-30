@@ -38,6 +38,8 @@ export interface TurnResult {
   ended: boolean;
   /** 仅 rate_limited 时有值：还需多少秒才能再对客户开口 */
   retryAfterSec: number | null;
+  /** 本轮模型草稿；未发出时给操作者对照，不走发送口 */
+  llmDraft: string | null;
 }
 
 export interface TurnDeps {
@@ -63,6 +65,7 @@ function snapshot(
     mode: session.mode,
     ended: session.ended,
     retryAfterSec: null,
+    llmDraft: null,
     ...overrides,
   };
 }
@@ -118,10 +121,12 @@ async function runCustomerTurn(
     session.ended = true;
   }
 
+  const llmDraft = proposal.draftReply?.trim() || null;
   const base = snapshot(session, {
     intent: proposal.intent,
     emotionNegative: proposal.emotionNegative,
     decidedAction: action,
+    llmDraft,
   });
 
   // 仅 reply 产生客户可见消息，且必须过 Sender（约束 4 硬卡在 emit 前）

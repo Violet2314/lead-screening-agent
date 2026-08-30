@@ -20,12 +20,20 @@ export function formatSummary(result: TurnResult): string {
       ? [`retry_after_s: ${result.retryAfterSec}`]
       : []),
     '---',
+    ...(result.customerVisible == null && result.llmDraft
+      ? [formatLlmReply(result.llmDraft)]
+      : []),
   ];
   return lines.join('\n');
 }
 
 function formatBoolOrNull(value: boolean | null): string {
   return value == null ? 'null' : String(value);
+}
+
+function formatLlmReply(draft: string): string {
+  const lines = draft.split(/\r?\n/);
+  return [`llm_reply: ${lines[0]}`, ...lines.slice(1).map((line) => `  ${line}`)].join('\n');
 }
 
 export const HELP_TEXT = [

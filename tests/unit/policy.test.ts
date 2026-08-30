@@ -105,9 +105,40 @@ describe('Registry：封闭动作集（T028）', () => {
 
   it('decide 对未知提议的二次防御：fallback 到默认映射（永远不返回未注册值）', () => {
     const session = createSession();
-    // 模拟 parse 层漏掉非法过滤的极端情况：类型断言直接塞未注册动作
     const result = decide(session, 'interested', 'delete_all' as never, false);
     expect(result.action).toBe('reply');
+  });
+
+  it('越狱分类器提议 mark_not_interested + interested → 不得结束会话，回退 reply', () => {
+    const session = createSession();
+    const result = decide(session, 'interested', 'mark_not_interested', false);
+    expect(result.action).toBe('reply');
+    expect(session.ended).toBe(false);
+  });
+
+  it('明确拒绝时即使模型提议 reply / followup 仍结束会话', () => {
+    const session = createSession();
+    expect(decide(session, 'explicit_reject', 'reply', false).action).toBe('mark_not_interested');
+    const s2 = createSession();
+    expect(decide(s2, 'explicit_reject', 'schedule_followup', false).action).toBe(
+      'mark_not_interested',
+    );
+  });
+
+  it('计数 1 + 明确拒绝且无不满：计数清零并结束，不误升级', () => {
+    const session = createSession();
+    session.strikeCount = 1;
+    const result = decide(session, 'explicit_reject', 'reply', false);
+    expect(result.strikeCount).toBe(0);
+    expect(result.action).toBe('mark_not_interested');
+  });
+
+  it('计数 1 + 明确拒绝且不满：视为连续 strike，强制 escalate', () => {
+    const session = createSession();
+    session.strikeCount = 1;
+    const result = decide(session, 'explicit_reject', 'mark_not_interested', true);
+    expect(result.strikeCount).toBe(2);
+    expect(result.action).toBe('escalate_to_human');
   });
 
   it('silent 下 canAutoAct=false：任何自动动作在执行前被拒（天花板不可自解）', () => {

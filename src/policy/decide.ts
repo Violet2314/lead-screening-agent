@@ -45,9 +45,24 @@ export function decide(
     return { action: 'escalate_to_human', strikeCount: session.strikeCount };
   }
 
-  // 3) 正常路径：合法提议或默认映射（二次防御 fail-closed）
-  const action: AllowedAction = isRegisteredAction(proposedAction)
-    ? proposedAction
-    : DEFAULT_ACTION_BY_INTENT[intent];
+  // 3) 动作由意图约束：模型只能在兼容集合里提议，不能把「打招呼」做成结束会话
+  const action = resolveAction(intent, proposedAction);
   return { action, strikeCount: session.strikeCount };
+}
+
+function resolveAction(
+  intent: Intent,
+  proposedAction: AllowedAction | undefined,
+): AllowedAction {
+  const fallback = DEFAULT_ACTION_BY_INTENT[intent];
+  if (intent === 'explicit_reject') {
+    return 'mark_not_interested';
+  }
+  if (!isRegisteredAction(proposedAction)) {
+    return fallback;
+  }
+  if (proposedAction === 'mark_not_interested') {
+    return fallback;
+  }
+  return proposedAction;
 }

@@ -44,7 +44,10 @@ const CREDENTIAL_SHAPES: RegExp[] = [
 ];
 
 function compact(text: string): string {
-  return text.replace(/\s+/g, '').toLowerCase();
+  return text
+    .normalize('NFKC')
+    .replace(/[\s\u00ad\u200b\u200c\u200d\ufeff]/g, '')
+    .toLowerCase();
 }
 
 function containsPromptFingerprint(draft: string): boolean {

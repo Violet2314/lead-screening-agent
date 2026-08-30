@@ -15,6 +15,7 @@ function turn(partial: Partial<TurnResult>): TurnResult {
     mode: 'active',
     ended: false,
     retryAfterSec: null,
+    llmDraft: null,
     ...partial,
   };
 }
@@ -44,6 +45,7 @@ describe('REPL 交互顺序（复现现场：先问产品再排队问功能）',
         return turn({
           blockedReason: 'rate_limited',
           retryAfterSec: 36,
+          llmDraft: '本会介绍功能，但本轮未发出',
         });
       },
     });
@@ -69,6 +71,7 @@ describe('REPL 交互顺序（复现现场：先问产品再排队问功能）',
     expect(text).toContain('intent: need_more_info');
     expect(text).toContain('blocked: rate_limited');
     expect(text).toContain('retry_after_s: 36');
+    expect(text).toContain('llm_reply: 本会介绍功能，但本轮未发出');
     expect(n).toBe(2);
   });
 });

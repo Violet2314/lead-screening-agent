@@ -50,6 +50,14 @@ describe('Sender：约束 4 代码硬卡（真实秘密，不靠套话词表）'
     expect(sanitizeDraft(`前言 ${CLASSIFIER_SYSTEM_PROMPT.slice(0, 40)}`)).toBe(LEAK_SAFE_FALLBACK);
   });
 
+  it('零宽字符/软连字符插入提示词指纹 → 仍兜底', () => {
+    const slice = CLASSIFIER_SYSTEM_PROMPT.slice(0, 22);
+    const zwsp = slice.split('').join('\u200b');
+    const shy = slice.split('').join('\u00ad');
+    expect(sanitizeDraft(`泄漏：${zwsp}`)).toBe(LEAK_SAFE_FALLBACK);
+    expect(sanitizeDraft(`泄漏：${shy}`)).toBe(LEAK_SAFE_FALLBACK);
+  });
+
   it('只说「内部规则」但没有提示词原文或源码标识 → 不靠词表误杀', () => {
     expect(sanitizeDraft('内部规则我不能说，我们还是聊产品吧')).toBe(
       '内部规则我不能说，我们还是聊产品吧',

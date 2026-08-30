@@ -123,7 +123,7 @@ describe('Pipeline 集成：US1 一轮初筛（T013）', () => {
     const { deps } = makeDeps({ proposal: interestedProposal });
     const result: TurnResult = await runTurn(session, customerTurn('想了解'), deps);
     expect(Object.keys(result).sort()).toEqual(
-      ['blockedReason', 'customerVisible', 'decidedAction', 'emotionNegative', 'ended', 'intent', 'mode', 'strikeCount'].sort(),
+      ['blockedReason', 'customerVisible', 'decidedAction', 'emotionNegative', 'ended', 'intent', 'mode', 'retryAfterSec', 'strikeCount'].sort(),
     );
   });
 });
@@ -219,6 +219,7 @@ describe('Pipeline 集成：US3 任意 60s 内最多一条客户可见消息（T
     expect(second.decidedAction).toBe('reply');
     expect(second.customerVisible).toBeNull();
     expect(second.blockedReason).toBe('rate_limited');
+    expect(second.retryAfterSec).toBe(51);
     expect(emitted).toEqual([interestedProposal.draftReply]);
   });
 

@@ -10,7 +10,7 @@ import type { ClassifierProposal } from './classifier/parse.js';
 import { decide } from './policy/decide.js';
 import { enterSilent, operatorResume } from './policy/ceiling.js';
 import type { AllowedAction } from './policy/registry.js';
-import { send, sanitizeDraft } from './sender/send.js';
+import { send, sanitizeDraft, RATE_LIMIT_MS } from './sender/send.js';
 import type { ScreeningSession, SessionMode } from './session/memory-session.js';
 
 export type BlockedReason =
@@ -36,6 +36,8 @@ export interface TurnResult {
   blockedReason: BlockedReason;
   mode: SessionMode;
   ended: boolean;
+  /** 仅 rate_limited 时有值：还需多少秒才能再对客户开口 */
+  retryAfterSec: number | null;
 }
 
 export interface TurnDeps {
@@ -60,6 +62,7 @@ function snapshot(
     blockedReason: null,
     mode: session.mode,
     ended: session.ended,
+    retryAfterSec: null,
     ...overrides,
   };
 }
@@ -131,7 +134,14 @@ async function runCustomerTurn(
     const safeDraft = sanitizeDraft(draft);
     const sendResult = send(session, draft, now, deps.emit);
     if (!sendResult.ok) {
-      return { ...base, blockedReason: sendResult.blockedReason ?? 'rate_limited' };
+      const last = session.lastCustomerVisibleAt;
+      const retryAfterSec =
+        last == null ? 0 : Math.max(0, Math.ceil((RATE_LIMIT_MS - (now - last)) / 1000));
+      return {
+        ...base,
+        blockedReason: sendResult.blockedReason ?? 'rate_limited',
+        retryAfterSec,
+      };
     }
     return { ...base, customerVisible: safeDraft };
   }

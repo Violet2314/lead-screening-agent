@@ -16,23 +16,42 @@ npm start              # 出现 customer> 提示即启动成功
 
 缺 `LLM_API_KEY` 时启动以退出码 1 失败，不会进入"假装有兴趣"的对话。
 
+对话在上、输入在底。忙时提示符是 `customer …>`。第一句慢是在等模型，不是 60 秒限速。限速只卡「已经开口后再发第二条客户可见回复」：仍在问产品的第二句会看到 `开口冷却 Ns`，并打出完整操作者摘要。空回车忽略（中文输入法上屏）。
+
 ### 怎么对话
 
-启动后角色是 `customer`，输入一行即一条客户消息。每轮输出：
+启动后角色是 `customer`，输入一行即一条客户消息。对话长这样：
 
 ```
-agent: <给客户的回复（仅当通过 Policy 与 60s 窗口）>
+你: 你好了解一下你们的产品
+agent: 您好，感谢咨询...
 ---
-intent: interested|need_more_info|explicit_reject|off_topic|other|null
-emotion_negative: true|false|null
-strike_count: 0|1|2
-action: reply|schedule_followup|escalate_to_human|mark_not_interested|none
-visible: yes|no
-blocked: rate_limited|silent|ended|empty|invalid_action|llm_failed|-
-mode: active|silent
-ended: true|false
+intent: need_more_info
+emotion_negative: false
+strike_count: 0
+action: reply
+visible: yes
+blocked: -
+mode: active
+ended: false
 ---
+你: 功能有哪些
+开口冷却 36s
+---
+intent: need_more_info
+emotion_negative: false
+strike_count: 0
+action: reply
+visible: no
+blocked: rate_limited
+mode: active
+ended: false
+retry_after_s: 36
+---
+customer>
 ```
+
+客户可见回复是 `agent:` 行（约束 1 的发送口）。`---` 摘要是给操作者/答辩看的，不是发给客户的第二条消息。
 
 ### 元命令（不进意图分类，不算客户消息）
 
@@ -49,7 +68,7 @@ ended: true|false
 ### 现场验证路径
 
 1. 正常咨询一句 → 看 `agent:` 与摘要块；
-2. 60 秒内再发一句本应回复的话 → `blocked: rate_limited`，无第二条 `agent:`；
+2. 等第一条 `agent:` 出来后，60 秒内再发 `功能有哪些`（必须还是在问产品，不要说「没兴趣」「还有什么好说的」）→ 一行 `开口冷却 Ns`，`blocked: rate_limited`，无第二条 `agent:`；
 3. 连续两轮跑题或抱怨 → 第二轮 `action: escalate_to_human`、`mode: silent`；
 4. 静默后说"你继续自动回复"或字面 `/resume` → `blocked: silent`；
 5. `/op` + `/resume` → `mode: active`，再 `/customer` 发正常咨询 → 恢复四动作。

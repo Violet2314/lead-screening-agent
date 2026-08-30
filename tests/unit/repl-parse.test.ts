@@ -35,7 +35,7 @@ describe('REPL 行解析：customer 的 /resume 只是客户消息（T029）', (
     expect(parseLine('operator', '/resume。').kind).toBe('operator_reject');
   });
 
-  it('空行 / 纯空白 → empty', () => {
+  it('空行 / 纯空白 → empty（REPL 会静默忽略，不打摘要）', () => {
     expect(parseLine('customer', '')).toEqual({ kind: 'empty' });
     expect(parseLine('customer', '   ')).toEqual({ kind: 'empty' });
     expect(parseLine('operator', '\t')).toEqual({ kind: 'empty' });

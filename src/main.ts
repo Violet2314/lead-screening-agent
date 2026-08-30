@@ -9,6 +9,7 @@ import type { TurnDeps } from './pipeline.js';
 import { createClassifier, readClassifierConfig } from './classifier/llm-client.js';
 import { createSession } from './session/memory-session.js';
 import { startRepl } from './cli/repl.js';
+import { createCliIo } from './cli/io.js';
 import { formatResumeNote } from './cli/format.js';
 
 /** 极简 .env 加载：KEY=VALUE，不覆盖已有环境变量，不打印任何值 */
@@ -40,6 +41,9 @@ async function main(): Promise<number> {
 
   const classifier = createClassifier(config);
   const session = createSession();
+  const io = createCliIo();
+  const paint = (label: string) =>
+    io.isTty && process.env['NO_COLOR'] !== '1' ? `\x1b[32m${label}\x1b[0m` : label;
 
   // emit 是唯一能把客户可见文本写到 stdout 的回调，只被 Sender 调用
   const deps: TurnDeps = {
@@ -54,22 +58,20 @@ async function main(): Promise<number> {
       }
     },
     now: () => Date.now(),
-    emit: (text) => process.stdout.write(`agent: ${text}\n`),
+    emit: (text) => io.print(`${paint('agent:')} ${text}`),
   };
 
   return startRepl({
+    io,
     // 装配层持有 session：坐席 /resume 的前后状态对比在这里做（repl 不懂会话）
     handleTurn: async (input) => {
       const wasSilent = session.mode === 'silent';
       const result = await runTurn(session, input, deps);
       if (input.kind === 'operator_resume') {
-        process.stdout.write(
-          `${formatResumeNote(wasSilent && result.mode === 'active')}\n`,
-        );
+        io.print(formatResumeNote(wasSilent && result.mode === 'active'), 'meta');
       }
       return result;
     },
-    print: (text) => process.stdout.write(`${text}\n`),
   });
 }
 

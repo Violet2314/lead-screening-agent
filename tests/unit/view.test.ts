@@ -22,10 +22,9 @@ describe('对话帧：忙闲与排队', () => {
 
   it('待发送过长时收成一行，避免撑破底栏行数', () => {
     const long = '功能'.repeat(40);
-    const [line] = waitingLines(
-      { ...emptyFrame(), pending: [long] },
-      20,
-    );
+    const lines = waitingLines({ ...emptyFrame(), pending: [long] }, 20);
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
     expect(line.startsWith('待发送: ')).toBe(true);
     expect(line.length).toBeLessThanOrEqual(20);
     expect(line.endsWith('…')).toBe(true);

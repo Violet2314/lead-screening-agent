@@ -272,6 +272,31 @@ describe('Pipeline 集成：US3 任意 60s 内最多一条客户可见消息（T
     expect(session.followupScheduled).toBe(true);
     expect(session.lastCustomerVisibleAt).toBeNull();
   });
+
+  it('进入 silent 或 ended 时撤销已有 followup 标记', async () => {
+    const terminalProposals: ClassifierProposal[] = [
+      {
+        intent: 'other',
+        emotionNegative: false,
+        proposedAction: 'escalate_to_human',
+      },
+      {
+        intent: 'explicit_reject',
+        emotionNegative: false,
+        proposedAction: 'mark_not_interested',
+      },
+    ];
+
+    for (const proposal of terminalProposals) {
+      const session = createSession();
+      session.followupScheduled = true;
+      const { deps } = makeDeps({ proposal });
+
+      await runTurn(session, customerTurn('终止自动跟进'), deps);
+
+      expect(session.followupScheduled).toBe(false);
+    }
+  });
 });
 
 describe('Pipeline 集成：US4 越权与自解静默均无效（T030）', () => {

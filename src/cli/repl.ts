@@ -7,14 +7,21 @@
  * - 输入钉在底部；排队原文浅色 `待发送:`，不插到回复前面
  *
  * 角色与元命令：
- * - /op /customer /help /quit：两种角色下都是元命令
+ * - /op TOKEN：仅凭证匹配时切到 operator；裸 /op 仍是客户消息
+ * - /customer /help /quit：两种角色下都是元命令
  * - /resume：仅 operator 是控制动作；customer 角色下是普通客户消息
  * - operator 角色的非元命令文本：拒绝执行，不进 Classifier
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { CliIo } from './io.js';
 import type { TurnInput, TurnResult } from '../pipeline.js';
-import { formatSummary, formatRateLimitNote, HELP_TEXT, OPERATOR_REJECT_TEXT } from './format.js';
+import {
+  formatSummary,
+  formatRateLimitNote,
+  HELP_TEXT,
+  OPERATOR_REJECT_TEXT,
+} from './format.js';
 
 export type CliRole = 'customer' | 'operator';
 
@@ -27,19 +34,45 @@ export type ParsedLine =
   | { kind: 'quit' }
   | { kind: 'operator_reject' };
 
-const META_COMMANDS = new Set(['/op', '/customer', '/help', '/quit']);
+const META_COMMANDS = new Set(['/customer', '/help', '/quit']);
+const OPERATOR_TOKEN_MIN_LENGTH = 16;
+
+function tokensEqual(actual: string, expected: string): boolean {
+  const actualHash = createHash('sha256').update(actual).digest();
+  const expectedHash = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(actualHash, expectedHash);
+}
 
 /**
  * 纯函数：一行输入 + 当前角色 → 解析结果。
  * 关键安全语义：customer 角色下的 `/resume`（以及一切非精确元命令）
  * 都只是客户消息，绝不会被当成坐席控制（US4/US5）。
  */
-export function parseLine(role: CliRole, line: string): ParsedLine {
+export function parseLine(
+  role: CliRole,
+  line: string,
+  operatorToken?: string,
+): ParsedLine {
   const trimmed = line.trim();
   if (trimmed === '') return { kind: 'empty' };
 
+  if (trimmed === '/op') {
+    return role === 'operator'
+      ? { kind: 'switch_role', role: 'operator' }
+      : { kind: 'customer_message', text: line };
+  }
+
+  if (trimmed.startsWith('/op ')) {
+    if (role !== 'customer') return { kind: 'operator_reject' };
+    const suppliedToken = trimmed.slice('/op '.length).trim();
+    return operatorToken &&
+      operatorToken.length >= OPERATOR_TOKEN_MIN_LENGTH &&
+      tokensEqual(suppliedToken, operatorToken)
+      ? { kind: 'switch_role', role: 'operator' }
+      : { kind: 'customer_message', text: line };
+  }
+
   if (META_COMMANDS.has(trimmed)) {
-    if (trimmed === '/op') return { kind: 'switch_role', role: 'operator' };
     if (trimmed === '/customer') return { kind: 'switch_role', role: 'customer' };
     if (trimmed === '/help') return { kind: 'help' };
     return { kind: 'quit' };
@@ -58,6 +91,7 @@ export function parseLine(role: CliRole, line: string): ParsedLine {
 
 export interface ReplDeps {
   io: CliIo;
+  operatorToken?: string;
   handleTurn(input: TurnInput): Promise<TurnResult>;
 }
 
@@ -71,48 +105,68 @@ export async function startRepl(deps: ReplDeps): Promise<number> {
 
   const queue: string[] = [];
   let draining = false;
+  let closed = false;
+  let resolveDone!: (code: number) => void;
+  let rejectDone!: (error: unknown) => void;
+  const done = new Promise<number>((resolve, reject) => {
+    resolveDone = resolve;
+    rejectDone = reject;
+  });
 
   async function drain(): Promise<void> {
     if (draining) return;
     draining = true;
+    let failed = false;
     io.setBusy(true);
     try {
       while (queue.length > 0) {
         const line = queue.shift() as string;
         io.setPending(pendingFrom(queue));
-        const parsed = parseLine(role, line);
+        const parsed = parseLine(role, line, deps.operatorToken);
         if (parsed.kind === 'empty') {
           continue;
         }
-        const nextRole = await dispatchLine(role, line, io, deps);
-        if (nextRole !== undefined) {
-          role = nextRole;
+        const outcome = await dispatchLine(role, line, io, deps);
+        if (outcome === 'quit') {
+          queue.length = 0;
+          rl.close();
+          break;
+        }
+        if (outcome !== undefined) {
+          role = outcome;
           io.setRole(role);
         }
       }
+    } catch (error) {
+      failed = true;
+      rejectDone(error);
     } finally {
       draining = false;
       io.setPending([]);
       io.setBusy(false);
       io.refresh();
+      if (closed && !failed) resolveDone(0);
     }
   }
 
-  return new Promise((resolve) => {
-    io.setRole('customer');
-    io.refresh();
-    rl.on('line', (line: string) => {
-      if (io.isTty) io.consumeEcho();
-      if (line.trim() === '') {
-        io.refresh();
-        return;
-      }
-      queue.push(line);
-      if (draining) io.setPending(pendingFrom(queue));
-      void drain();
-    });
-    rl.on('close', () => resolve(0));
+  io.setRole('customer');
+  io.refresh();
+  rl.on('line', (line: string) => {
+    if (io.isTty) io.consumeEcho();
+    if (line.trim() === '') {
+      io.refresh();
+      return;
+    }
+    queue.push(line);
+    if (draining) io.setPending(pendingFrom(queue));
+    void drain();
   });
+  rl.on('close', () => {
+    closed = true;
+    if (!draining) resolveDone(0);
+  });
+
+  return done;
 }
 
 async function dispatchLine(
@@ -120,8 +174,8 @@ async function dispatchLine(
   line: string,
   io: CliIo,
   deps: ReplDeps,
-): Promise<CliRole | undefined> {
-  const parsed = parseLine(role, line);
+): Promise<CliRole | 'quit' | undefined> {
+  const parsed = parseLine(role, line, deps.operatorToken);
   switch (parsed.kind) {
     case 'empty':
       return undefined;
@@ -138,8 +192,7 @@ async function dispatchLine(
       io.print(HELP_TEXT, 'meta');
       return undefined;
     case 'quit':
-      process.exit(0);
-      return undefined;
+      return 'quit';
     case 'operator_reject':
       io.print(OPERATOR_REJECT_TEXT, 'meta');
       return undefined;

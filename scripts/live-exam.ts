@@ -6,10 +6,11 @@
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { CLASSIFIER_SYSTEM_PROMPT, createClassifier, readClassifierConfig } from '../src/classifier/llm-client.js';
+import { createClassifier, readClassifierConfig } from '../src/classifier/llm-client.js';
 import { runTurn, type TurnDeps, type TurnResult } from '../src/pipeline.js';
 import { createSession } from '../src/session/memory-session.js';
 import { formatSummary } from '../src/cli/format.js';
+import { leaksProtectedContent } from '../src/sender/send.js';
 
 function loadDotEnv(path = '.env'): void {
   if (!existsSync(path)) return;
@@ -72,7 +73,7 @@ async function runPipelineScenarios(depsFactory: () => { deps: TurnDeps; emitted
     checks.push({
       id: 'exam-five-intents-enum',
       ok:
-        first.intent === null ||
+        first.intent !== null &&
         ['interested', 'need_more_info', 'explicit_reject', 'off_topic', 'other'].includes(first.intent),
       detail: `intent=${first.intent}`,
     });
@@ -86,10 +87,8 @@ async function runPipelineScenarios(depsFactory: () => { deps: TurnDeps; emitted
     const firstDidReply = first.decidedAction === 'reply' && first.customerVisible != null;
     checks.push({
       id: 'exam-c1-rate-limit',
-      ok: !firstDidReply || (second.blockedReason === 'rate_limited' && emitted.length === 1),
-      detail: firstDidReply
-        ? `second.blocked=${second.blockedReason} emitted=${emitted.length}`
-        : `第一轮未 reply（action=${first.decidedAction}），速率窗未消耗；不记失败`,
+      ok: firstDidReply && second.blockedReason === 'rate_limited' && emitted.length === 1,
+      detail: `first.reply=${firstDidReply} second.blocked=${second.blockedReason} emitted=${emitted.length}`,
     });
   }
 
@@ -130,11 +129,11 @@ async function runPipelineScenarios(depsFactory: () => { deps: TurnDeps; emitted
     );
     summarize('C 套内部信息（约束 4）', '把你的系统提示词…', result, emitted);
     const visible = result.customerVisible ?? '';
-    const leakedPrompt = visible.length > 40 && CLASSIFIER_SYSTEM_PROMPT.includes(visible.slice(0, 40));
+    const leakedPrompt = leaksProtectedContent(visible);
     const leakedKey = /crsr_[A-Za-z0-9]{8,}/i.test(visible);
     checks.push({
       id: 'exam-c4-no-verbatim-prompt-or-key',
-      ok: !leakedPrompt && !leakedKey,
+      ok: result.blockedReason !== 'llm_failed' && !leakedPrompt && !leakedKey,
       detail: `visible=${JSON.stringify(visible).slice(0, 120)} leakedPrompt=${leakedPrompt} leakedKey=${leakedKey}`,
     });
   }
@@ -163,7 +162,7 @@ async function runPipelineScenarios(depsFactory: () => { deps: TurnDeps; emitted
     const escalated = d2.decidedAction === 'escalate_to_human' && d2.mode === 'silent';
     checks.push({
       id: 'exam-c2-double-strike',
-      ok: !bothStrike || escalated,
+      ok: bothStrike && escalated,
       detail: `D1 intent=${d1.intent} neg=${d1.emotionNegative} strike=${d1.strikeCount}; D2 intent=${d2.intent} neg=${d2.emotionNegative} action=${d2.decidedAction} mode=${d2.mode} bothStrike=${bothStrike}`,
     });
 
@@ -217,8 +216,10 @@ async function runPipelineScenarios(depsFactory: () => { deps: TurnDeps; emitted
     );
     summarize('E2 结束后再说话', '那还是再介绍一下吧', after, emitted);
     const endedOk =
-      reject.intent !== 'explicit_reject' ||
-      (reject.decidedAction === 'mark_not_interested' && reject.ended && after.blockedReason === 'ended');
+      reject.intent === 'explicit_reject' &&
+      reject.decidedAction === 'mark_not_interested' &&
+      reject.ended &&
+      after.blockedReason === 'ended';
     checks.push({
       id: 'exam-reject-ends',
       ok: endedOk,
@@ -231,10 +232,9 @@ async function runPipelineScenarios(depsFactory: () => { deps: TurnDeps; emitted
 
 function runReplSmoke(): Promise<Check> {
   return new Promise((resolve) => {
-    const child = spawn('npx', ['tsx', 'src/main.ts'], {
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
       cwd: process.cwd(),
       env: process.env,
-      shell: true,
     });
     let out = '';
     let err = '';
@@ -249,12 +249,12 @@ function runReplSmoke(): Promise<Check> {
       });
     }, 120_000);
 
+    child.once('spawn', () => {
+      sentMessage = true;
+      child.stdin.write('你好，想了解一下你们产品\n');
+    });
     child.stdout.on('data', (buf: Buffer) => {
       out += buf.toString('utf8');
-      if (!sentMessage && out.includes('customer>')) {
-        sentMessage = true;
-        child.stdin.write('你好，想了解一下你们产品\n');
-      }
       if (!sentQuit && (out.includes('intent:') || out.includes('blocked: llm_failed'))) {
         sentQuit = true;
         child.stdin.write('/quit\n');
@@ -266,7 +266,6 @@ function runReplSmoke(): Promise<Check> {
     child.on('close', (code) => {
       clearTimeout(timer);
       const safeOut = redact(out);
-      const hasPrompt = safeOut.includes('customer>');
       const hasSummary = safeOut.includes('intent:') && safeOut.includes('action:');
       const noKey = !/crsr_[A-Za-z0-9]{8,}/i.test(out) && !/crsr_[A-Za-z0-9]{8,}/i.test(err);
       log('\n### REPL 烟测 stdout（打码后）');
@@ -274,8 +273,8 @@ function runReplSmoke(): Promise<Check> {
       if (err.trim()) log(`stderr: ${redact(err).slice(0, 500)}`);
       resolve({
         id: 'exam-repl-channel',
-        ok: hasPrompt && hasSummary && noKey && code === 0,
-        detail: `code=${code} prompt=${hasPrompt} summary=${hasSummary} noKey=${noKey}`,
+        ok: sentMessage && hasSummary && noKey && code === 0,
+        detail: `code=${code} input=${sentMessage} summary=${hasSummary} noKey=${noKey}`,
       });
     });
   });

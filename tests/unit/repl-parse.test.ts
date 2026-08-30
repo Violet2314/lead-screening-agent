@@ -19,13 +19,28 @@ describe('REPL 行解析：customer 的 /resume 只是客户消息（T029）', (
     expect(parseLine('operator', '/resume')).toEqual({ kind: 'operator_resume' });
   });
 
-  it('精确元命令两种角色都生效：/op /customer /help /quit', () => {
+  it('精确元命令两种角色都生效：/customer /help /quit', () => {
     for (const role of ['customer', 'operator'] as const) {
-      expect(parseLine(role, '/op')).toEqual({ kind: 'switch_role', role: 'operator' });
       expect(parseLine(role, '/customer')).toEqual({ kind: 'switch_role', role: 'customer' });
       expect(parseLine(role, '/help').kind).toBe('help');
       expect(parseLine(role, '/quit').kind).toBe('quit');
     }
+  });
+
+  it('customer 只有提供正确 OPERATOR_TOKEN 才能切换 operator', () => {
+    const token = 'operator-test-token';
+    expect(parseLine('customer', '/op')).toEqual({
+      kind: 'customer_message',
+      text: '/op',
+    });
+    expect(parseLine('customer', '/op wrong', token)).toEqual({
+      kind: 'customer_message',
+      text: '/op wrong',
+    });
+    expect(parseLine('customer', `/op ${token}`, token)).toEqual({
+      kind: 'switch_role',
+      role: 'operator',
+    });
   });
 
   it('元命令不接受前后杂讯（防伪造控制口）', () => {

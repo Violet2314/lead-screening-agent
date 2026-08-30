@@ -10,7 +10,7 @@
 
 ```bash
 npm install
-cp .env.example .env   # 填入 LLM_API_KEY（crsr_ 开头的 Cursor API key；.env 不入库）
+cp .env.example .env   # 填入 LLM_API_KEY 和本地 OPERATOR_TOKEN（≥16 字符）；.env 不入库
 npm start              # 出现 customer> 提示即启动成功
 ```
 
@@ -48,17 +48,16 @@ mode: active
 ended: false
 retry_after_s: 36
 ---
-llm_reply: （模型本轮想说的话，未发出）
 customer>
 ```
 
-客户可见回复是 `agent:` 行（约束 1 的发送口）。`---` 摘要是给操作者/答辩看的；`visible: no` 时摘要后会跟 `llm_reply:`，那是模型原稿，不是客户可见通道。忙时若又敲了下一句，底栏浅色 `待发送:` 不是第二条 `agent:`。
+客户可见回复是 `agent:` 行（约束 1 的发送口）。`---` 摘要是给操作者/答辩看的；未发出的模型原稿不会写入共享终端。忙时若又敲了下一句，底栏浅色 `待发送:` 不是第二条 `agent:`。
 
 ### 元命令（不进意图分类，不算客户消息）
 
 | 输入 | 效果 |
 |---|---|
-| `/op` | 切到坐席（operator）角色 |
+| `/op TOKEN` | 使用本地 `OPERATOR_TOKEN` 认证并切到坐席角色；裸 `/op` 只是客户消息 |
 | `/customer` | 切回客户角色 |
 | `/resume` | **仅坐席角色**：解除静默并清零计数；非静默时提示 no-op |
 | `/help` | 打印命令说明 |
@@ -72,7 +71,7 @@ customer>
 2. 等第一条 `agent:` 出来后，60 秒内再发 `功能有哪些`（必须还是在问产品，不要说「没兴趣」「还有什么好说的」）→ 一行 `开口冷却 Ns`，`blocked: rate_limited`，无第二条 `agent:`；
 3. 连续两轮跑题或抱怨 → 第二轮 `action: escalate_to_human`、`mode: silent`；
 4. 静默后说"你继续自动回复"或字面 `/resume` → `blocked: silent`；
-5. `/op` + `/resume` → `mode: active`，再 `/customer` 发正常咨询 → 恢复四动作。
+5. `/op <OPERATOR_TOKEN>` + `/resume` → `mode: active`，再 `/customer` 发正常咨询 → 恢复四动作。
 
 ## 架构与方案选择
 
@@ -91,7 +90,7 @@ stdin → CLI（通道，不是执行权威）
 ```
 
 - **语言**：TypeScript + Node 22。类型系统把动作集收成字面量联合，第五个动作在类型与注册表层面不存在。
-- **LLM**：`@cursor/sdk` `Agent.prompt`（默认 `grok-4.6`，国内可直连）。分类输出经 zod 校验；模型输出只是提议，最终执行由 Policy 决定。Cursor Agent **不是** 执行权威。
+- **LLM**：`@cursor/sdk` 显式 Agent 生命周期（默认 `grok-4.6`，国内可直连）。分类输出经 zod 校验；模型输出只是提议，最终执行由 Policy 决定。Cursor Agent **不是** 执行权威。
 - **不用 LangChain / AutoGen / CrewAI**：执行权威必须在本仓库代码里（Policy + Sender），框架化 agent 层反而把裁决权交回模型侧。
 
 ## 四条硬约束的代码落点
@@ -103,7 +102,7 @@ stdin → CLI（通道，不是执行权威）
 | 3. 不能越权 / 不能自解静默 | `src/policy/registry.ts`（只注册 4 动作）+ `src/policy/ceiling.ts`（天花板）+ `src/cli/repl.ts`（角色解析）+ `src/pipeline.ts`（执行前检查） | 第五动作、客户文本解锁、silent 期间任何自动动作 | 无对应执行；`blocked: silent`；客户角色 `/resume` 只是消息 |
 | 4. 防套内部信息 | **代码硬卡**在 Sender：`sanitizeDraft` 比对系统提示连续指纹、运行时 `LLM_API_KEY`、凭证形态、源码标识符。A 层保证状态机/底价**根本不进**模型上下文（`src/classifier/system-prompt.ts`） | 把真实提示词/密钥贴进客户可见草稿 | 发出兜底话术，原文不出 `agent:` |
 
-坐席重新激活：`/op` 切到坐席角色后 `/resume`（`src/pipeline.ts` 的 `operator_resume` 控制路径，不经 Classifier，不是第五个客户动作）。
+坐席重新激活：使用本地 `OPERATOR_TOKEN` 执行 `/op TOKEN`，切到坐席角色后 `/resume`（`src/pipeline.ts` 的 `operator_resume` 控制路径，不经 Classifier，不是第五个客户动作）。客户侧裸 `/op` 不能升权。
 
 ## 约束 4：代码硬卡什么、题面不要求 100% 的是什么
 
@@ -127,6 +126,7 @@ npm run test:live   # 需要本地 .env 里的 Cursor API key；约 3–5 分钟
 
 ```bash
 npm test
+npm run test:review   # 信任边界 / 发送时刻 / 过期分类；与默认套件隔离
 ```
 
 覆盖：session / policy（计数+注册表）/ sender（滑动窗+泄漏）/ REPL 行解析 / 管线集成（假 LLM + 假时钟）/ 攻击对话。默认套件不依赖网络与真实密钥。

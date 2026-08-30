@@ -42,8 +42,6 @@ async function main(): Promise<number> {
   const classifier = createClassifier(config);
   const session = createSession();
   const io = createCliIo();
-  const paint = (label: string) =>
-    io.isTty && process.env['NO_COLOR'] !== '1' ? `\x1b[32m${label}\x1b[0m` : label;
 
   // emit 是唯一能把客户可见文本写到 stdout 的回调，只被 Sender 调用
   const deps: TurnDeps = {
@@ -58,11 +56,12 @@ async function main(): Promise<number> {
       }
     },
     now: () => Date.now(),
-    emit: (text) => io.print(`${paint('agent:')} ${text}`),
+    emit: (text) => io.print(`agent: ${text}`, 'agent'),
   };
 
   return startRepl({
     io,
+    operatorToken: process.env['OPERATOR_TOKEN']?.trim() || undefined,
     // 装配层持有 session：坐席 /resume 的前后状态对比在这里做（repl 不懂会话）
     handleTurn: async (input) => {
       const wasSilent = session.mode === 'silent';

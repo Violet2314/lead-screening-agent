@@ -10,6 +10,7 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "test": "vitest run",
+    "test:review": "vitest run --config vitest.review.config.ts",
     "test:live": "tsx scripts/live-exam.ts"
   },
   "dependencies": {

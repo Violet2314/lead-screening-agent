@@ -4,6 +4,7 @@
  */
 
 import * as readline from 'node:readline';
+import { stripTerminalSequences } from '../text/sanitize.js';
 import {
   emptyFrame,
   promptOf,
@@ -12,7 +13,7 @@ import {
   type CliRole,
 } from './view.js';
 
-export type PrintStyle = 'plain' | 'user' | 'meta' | 'warn';
+export type PrintStyle = 'plain' | 'user' | 'agent' | 'meta' | 'warn';
 
 export interface CliIo {
   readonly rl: readline.Interface;
@@ -48,6 +49,7 @@ export function createCliIo(streams?: {
   function paint(text: string, style: PrintStyle): string {
     if (!color) return text;
     if (style === 'user') return `\x1b[36m${text}\x1b[0m`;
+    if (style === 'agent') return `\x1b[32m${text}\x1b[0m`;
     if (style === 'meta') return `\x1b[2m${text}\x1b[0m`;
     if (style === 'warn') return `\x1b[33m${text}\x1b[0m`;
     return text;
@@ -81,7 +83,8 @@ export function createCliIo(streams?: {
   }
 
   function print(text: string, style: PrintStyle = 'plain'): void {
-    const body = text.endsWith('\n') ? text.slice(0, -1) : text;
+    const safeText = stripTerminalSequences(text);
+    const body = safeText.endsWith('\n') ? safeText.slice(0, -1) : safeText;
     const rendered = `${body.split('\n').map((line) => paint(line, style)).join('\n')}\n`;
     if (!tty) {
       output.write(`${body}\n`);

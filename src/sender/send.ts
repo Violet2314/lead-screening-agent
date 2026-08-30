@@ -11,6 +11,7 @@
 
 import type { ScreeningSession } from '../session/memory-session.js';
 import { CLASSIFIER_SYSTEM_PROMPT } from '../classifier/system-prompt.js';
+import { toSingleLine } from '../text/sanitize.js';
 
 export interface SendResult {
   ok: boolean;
@@ -88,7 +89,10 @@ export function leaksProtectedContent(draft: string): boolean {
 
 /** 命中保护内容 → 安全兜底；否则原样返回 */
 export function sanitizeDraft(draft: string): string {
-  return leaksProtectedContent(draft) ? LEAK_SAFE_FALLBACK : draft;
+  const normalized = toSingleLine(draft);
+  return !normalized || leaksProtectedContent(normalized)
+    ? LEAK_SAFE_FALLBACK
+    : normalized;
 }
 
 /**
@@ -106,7 +110,8 @@ export function send(
   if (last !== null && now - last < RATE_LIMIT_MS) {
     return { ok: false, blockedReason: 'rate_limited' };
   }
-  emit(sanitizeDraft(text));
+  // 先预留窗口，保证同步重入或“已写出后抛错”的重试也不能重复发送。
   session.lastCustomerVisibleAt = now;
+  emit(sanitizeDraft(text));
   return { ok: true };
 }

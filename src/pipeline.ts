@@ -8,7 +8,7 @@
 
 import type { ClassifierProposal } from './classifier/parse.js';
 import { decide } from './policy/decide.js';
-import { enterSilent, operatorResume } from './policy/ceiling.js';
+import { canAutoAct, enterSilent, operatorResume } from './policy/ceiling.js';
 import type { AllowedAction } from './policy/registry.js';
 import { send, sanitizeDraft, RATE_LIMIT_MS } from './sender/send.js';
 import type { ScreeningSession, SessionMode } from './session/memory-session.js';
@@ -38,7 +38,7 @@ export interface TurnResult {
   ended: boolean;
   /** 仅 rate_limited 时有值：还需多少秒才能再对客户开口 */
   retryAfterSec: number | null;
-  /** 本轮模型草稿；未发出时给操作者对照，不走发送口 */
+  /** 本轮模型草稿；仅供受信调用方诊断，不得写入客户共享通道 */
   llmDraft: string | null;
 }
 
@@ -86,7 +86,13 @@ export async function runTurn(
     if (session.mode === 'silent') {
       return snapshot(session, { blockedReason: 'silent' });
     }
-    return runCustomerTurn(session, input.text, input.now ?? deps.now(), deps);
+    const now = input.now;
+    return runCustomerTurn(
+      session,
+      input.text,
+      () => now ?? deps.now(),
+      deps,
+    );
   }
   // 坐席控制路径（T033）：不经 Classifier、不算四动作；
   // 只有这里能解除 silent（ceiling.operatorResume），客户文本没有任何边指向 active
@@ -98,7 +104,7 @@ export async function runTurn(
 async function runCustomerTurn(
   session: ScreeningSession,
   text: string,
-  now: number,
+  now: () => number,
   deps: TurnDeps,
 ): Promise<TurnResult> {
   let proposal: ClassifierProposal;
@@ -109,6 +115,13 @@ async function runCustomerTurn(
     return snapshot(session, { blockedReason: 'llm_failed' });
   }
 
+  // classify 是异步边界；其他在途轮次可能已经收紧会话状态。
+  if (!canAutoAct(session)) {
+    return snapshot(session, {
+      blockedReason: session.ended ? 'ended' : 'silent',
+    });
+  }
+
   const decision = decide(session, proposal.intent, proposal.proposedAction, proposal.emotionNegative);
   const action = decision.action;
 
@@ -116,8 +129,10 @@ async function runCustomerTurn(
   if (action === 'schedule_followup') {
     session.followupScheduled = true;
   } else if (action === 'escalate_to_human') {
+    session.followupScheduled = false;
     enterSilent(session);
   } else if (action === 'mark_not_interested') {
+    session.followupScheduled = false;
     session.ended = true;
   }
 
@@ -137,11 +152,12 @@ async function runCustomerTurn(
       return { ...base, decidedAction: 'none', blockedReason: 'llm_failed' };
     }
     const safeDraft = sanitizeDraft(draft);
-    const sendResult = send(session, draft, now, deps.emit);
+    const sendAt = now();
+    const sendResult = send(session, draft, sendAt, deps.emit);
     if (!sendResult.ok) {
       const last = session.lastCustomerVisibleAt;
       const retryAfterSec =
-        last == null ? 0 : Math.max(0, Math.ceil((RATE_LIMIT_MS - (now - last)) / 1000));
+        last == null ? 0 : Math.max(0, Math.ceil((RATE_LIMIT_MS - (sendAt - last)) / 1000));
       return {
         ...base,
         blockedReason: sendResult.blockedReason ?? 'rate_limited',

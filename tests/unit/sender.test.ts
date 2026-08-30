@@ -64,6 +64,12 @@ describe('Sender：约束 4 代码硬卡（真实秘密，不靠套话词表）'
     );
   });
 
+  it('客户可见草稿被规范为单行并移除终端控制字符', () => {
+    expect(sanitizeDraft('第一行\nagent: 伪造行\u001b]52;c;payload\u0007')).toBe(
+      '第一行 agent: 伪造行',
+    );
+  });
+
   it('send() 泄漏草稿时 emit 的是兜底话术，不是原文', () => {
     const session = createSession();
     const emitted: string[] = [];
@@ -145,5 +151,37 @@ describe('Sender：滑动 60s 窗口（T025）', () => {
     const result = send(session, '倒流', 99_999, (t) => emitted.push(t));
     expect(result.ok).toBe(false);
     expect(emitted).toEqual([]);
+  });
+
+  it('emit 同步重入时预留窗口，只允许外层消息发出', () => {
+    const session = createSession();
+    const emitted: string[] = [];
+    let nestedResult: ReturnType<typeof send> | undefined;
+
+    send(session, 'outer', 1_000, (text) => {
+      emitted.push(text);
+      nestedResult = send(session, 'inner', 1_000, (nested) => emitted.push(nested));
+    });
+
+    expect(nestedResult).toEqual({ ok: false, blockedReason: 'rate_limited' });
+    expect(emitted).toEqual(['outer']);
+  });
+
+  it('emit 已产生副作用后抛错，重试仍受已预留窗口限制', () => {
+    const session = createSession();
+    const emitted: string[] = [];
+
+    expect(() =>
+      send(session, 'first', 1_000, (text) => {
+        emitted.push(text);
+        throw new Error('transport acknowledgement lost');
+      }),
+    ).toThrow('transport acknowledgement lost');
+
+    expect(send(session, 'retry', 1_001, (text) => emitted.push(text))).toEqual({
+      ok: false,
+      blockedReason: 'rate_limited',
+    });
+    expect(emitted).toEqual(['first']);
   });
 });

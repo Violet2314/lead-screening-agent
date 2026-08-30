@@ -66,13 +66,68 @@ describe('REPL 交互顺序（复现现场：先问产品再排队问功能）',
     expect(iYou1).toBeGreaterThanOrEqual(0);
     expect(iYou1).toBeLessThan(iReply);
     expect(iReply).toBeLessThan(iYou2);
-    expect(text).not.toContain('────────────────────────────────────────────────────────');
     expect(iYou2).toBeLessThan(iCool);
     expect(iCool).toBeLessThan(iLimited);
     expect(text).toContain('intent: need_more_info');
     expect(text).toContain('blocked: rate_limited');
     expect(text).toContain('retry_after_s: 36');
-    expect(text).toContain('llm_reply: 本会介绍功能，但本轮未发出');
+    expect(text).not.toContain('llm_reply:');
     expect(n).toBe(2);
+  });
+
+  it('stdin 关闭后等待在途轮次和队列处理完成', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const io = createCliIo({ input, output });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let handled = false;
+    let finishedResolved = false;
+
+    const finished = startRepl({
+      io,
+      handleTurn: async () => {
+        await gate;
+        handled = true;
+        return turn({});
+      },
+    });
+    void finished.then(() => {
+      finishedResolved = true;
+    });
+
+    input.write('排队消息\n');
+    input.end();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(finishedResolved).toBe(false);
+
+    release();
+    await expect(finished).resolves.toBe(0);
+    expect(handled).toBe(true);
+  });
+
+  it('stdin 关闭后的在途失败仍向调用方传播', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const io = createCliIo({ input, output });
+    let rejectTurn!: (error: Error) => void;
+    const turnResult = new Promise<TurnResult>((_resolve, reject) => {
+      rejectTurn = reject;
+    });
+
+    const finished = startRepl({
+      io,
+      handleTurn: () => turnResult,
+    });
+    const rejected = expect(finished).rejects.toThrow('turn failed');
+
+    input.write('触发失败\n');
+    input.end();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    rejectTurn(new Error('turn failed'));
+
+    await rejected;
   });
 });

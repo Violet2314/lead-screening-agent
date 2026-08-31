@@ -1,5 +1,5 @@
 /**
- * 分类器系统提示：单独成文件，避免 Sender 为做泄漏硬卡而加载 @cursor/sdk。
+ * 分类器系统提示：单独成文件，避免 Sender 为做泄漏硬卡而加载 LLM 客户端。
  * A 层：这里不放 API key、价格底线、双次计数/60s/silent 状态机原文。
  */
 export const CLASSIFIER_SYSTEM_PROMPT = [

@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@cursor/sdk": "^1.0.30",
+    "undici": "^6.28.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

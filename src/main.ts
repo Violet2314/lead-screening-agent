@@ -34,7 +34,7 @@ async function main(): Promise<number> {
   const config = readClassifierConfig();
   if (!config) {
     console.error(
-      '启动失败：缺少 LLM_API_KEY。请复制 .env.example 为 .env 并填写 Cursor API key（crsr_；.env 不入库）。',
+      '启动失败：缺少 LLM_API_KEY。请复制 .env.example 为 .env 并填写题面 Gemini 密钥（.env 不入库）。',
     );
     return 1;
   }
